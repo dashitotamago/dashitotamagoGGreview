@@ -488,6 +488,24 @@ textarea:focus{outline:none;border-color:var(--gold-deep);}
   .photo-grid{grid-template-columns:repeat(2,1fr);gap:10px;}
   .post-card img{width:100%;}
 }
+
+/* ---- 星の内訳 ---- */
+.rating-card{background:var(--paper-card);border:1px solid var(--line);border-radius:3px;padding:16px 16px 14px;margin:18px 0 0;}
+.rating-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;}
+.rating-avg{font-family:'Shippori Mincho',serif;font-size:38px;font-weight:700;line-height:1;color:var(--ink);}
+.rating-avg small{font-size:13px;color:var(--ink-soft);font-family:'Zen Kaku Gothic New',sans-serif;font-weight:400;margin-left:6px;}
+.rating-rows{margin:12px 0 4px;display:grid;gap:6px;}
+.rating-row{display:grid;grid-template-columns:28px 1fr 74px;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-soft);}
+.rating-bar{height:10px;background:var(--star-empty);border-radius:2px;overflow:hidden;}
+.rating-bar > i{display:block;height:100%;background:var(--gold);}
+.rating-row .n{text-align:right;font-variant-numeric:tabular-nums;}
+.rating-need{margin-top:10px;padding:10px 12px;background:var(--paper-soft);border-left:3px solid var(--gold);font-size:14px;line-height:1.6;}
+.rating-need b{font-size:20px;color:var(--stamp);font-family:'Shippori Mincho',serif;}
+.rating-hist{margin-top:10px;font-size:12px;color:var(--ink-soft);}
+.rating-hist summary{cursor:pointer;}
+.rating-hist table{border-collapse:collapse;margin-top:6px;width:100%;}
+.rating-hist td,.rating-hist th{padding:3px 6px;border-bottom:1px solid var(--line);text-align:right;font-weight:400;}
+.rating-hist td:first-child,.rating-hist th:first-child{text-align:left;}
 </style>
 </head>
 <body>
@@ -513,6 +531,22 @@ textarea:focus{outline:none;border-color:var(--gold-deep);}
   <div id="authBanner" class="error-msg" style="display:none;margin-bottom:16px;"></div>
 
   <div id="tab-reviews">
+  <div class="rating-card" id="ratingCard">
+    <div class="rating-head">
+      <div>
+        <div class="notes-hint" style="margin:0 0 4px;">口コミの評価（毎週月曜に自動で更新）</div>
+        <div class="rating-avg" id="ratingAvg">–<small id="ratingTotal"></small></div>
+      </div>
+      <div style="text-align:right;">
+        <button class="btn-ghost" id="ratingRefreshBtn" onclick="ratingRefresh()">今すぐ更新</button>
+        <div class="notes-hint" id="ratingUpdated" style="margin-top:4px;"></div>
+      </div>
+    </div>
+    <div class="rating-rows" id="ratingRows"></div>
+    <div class="rating-need" id="ratingNeed" style="display:none;"></div>
+    <div class="error-msg" id="ratingErr"></div>
+    <details class="rating-hist" id="ratingHist" style="display:none;"><summary>これまでの推移</summary><div id="ratingHistBody"></div></details>
+  </div>
   <div class="notice">
     GAS経由でGoogleマップの実際の口コミを取得・表示しています。「承認して確定」を押すと、実際にGoogleビジネスプロフィールへ返信が投稿されます（取り消せません）。内容をよく確認してから承認してください。
   </div>
@@ -1558,7 +1592,73 @@ async function meoRetry(postId, btn){
   }
 }
 
+// ---------- 星の内訳 ----------
+function ratingRender(history){
+  const latest = (history || [])[0];
+  const avgEl = document.getElementById("ratingAvg");
+  if(!latest){
+    avgEl.innerHTML = '–<small></small>';
+    document.getElementById("ratingRows").innerHTML = '<div class="notes-hint">まだ集計がありません。「今すぐ更新」を押すと集計します。</div>';
+    document.getElementById("ratingNeed").style.display = "none";
+    document.getElementById("ratingHist").style.display = "none";
+    document.getElementById("ratingUpdated").textContent = "";
+    return;
+  }
+  avgEl.innerHTML = (Math.round(latest.average * 10) / 10).toFixed(1) + `<small>★ ／ 口コミ ${latest.total}件</small>`;
+  document.getElementById("ratingRows").innerHTML = [5,4,3,2,1].map(s => {
+    const c = latest.counts[s-1];
+    const pct = latest.total ? Math.round(c / latest.total * 100) : 0;
+    return `<div class="rating-row"><span>★${s}</span><div class="rating-bar"><i style="width:${pct}%"></i></div><span class="n">${c}件 (${pct}%)</span></div>`;
+  }).join("");
+  const need = document.getElementById("ratingNeed");
+  need.style.display = "";
+  need.innerHTML = latest.need === null
+    ? "評価はすでに最高（5.0）です。"
+    : `次の <b>${Number(latest.nextAvg).toFixed(1)}</b> まで、星5があと <b>${latest.need}</b> 件`;
+  document.getElementById("ratingUpdated").textContent = "集計：" + latest.createdAt;
+  const hist = document.getElementById("ratingHist");
+  if(history.length > 1){
+    hist.style.display = "";
+    document.getElementById("ratingHistBody").innerHTML =
+      '<table><tr><th>日付</th><th>評価</th><th>件数</th><th>★5</th></tr>' +
+      history.slice(0, 8).map(r => `<tr><td>${escapeHtml(r.date)}</td><td>${(Math.round(r.average*10)/10).toFixed(1)}</td><td>${r.total}</td><td>${r.counts[4]}</td></tr>`).join("") +
+      '</table>';
+  }else{
+    hist.style.display = "none";
+  }
+}
+
+async function ratingLoad(){
+  try{
+    const res = await apiGet("ratings");
+    if(res.error) throw new Error(res.error);
+    ratingRender(res.history || []);
+  }catch(e){
+    document.getElementById("ratingErr").textContent = "評価の読み込みに失敗しました：" + (e.message || e);
+  }
+}
+
+async function ratingRefresh(){
+  const btn = document.getElementById("ratingRefreshBtn");
+  const err = document.getElementById("ratingErr");
+  err.textContent = "";
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = "集計中...";
+  try{
+    const res = await apiPost("ratingsRefresh", {});
+    if(res.error) throw new Error(res.error);
+    ratingRender(res.history || []);
+  }catch(e){
+    err.textContent = "集計できませんでした：" + (e.message || e);
+  }finally{
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
 loadAll();
+ratingLoad();
 </script>
 </body>
 </html>
