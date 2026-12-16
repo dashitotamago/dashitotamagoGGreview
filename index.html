@@ -479,6 +479,7 @@ textarea:focus{outline:none;border-color:var(--gold-deep);}
 .status-投稿済み{color:var(--ok, #3E6B4F);}
 .status-承認待ち{color:var(--gold-deep);}
 .status-失敗{color:var(--stamp);}
+.status-送信待ち{color:var(--stamp);}
 .status-破棄{color:var(--ink-soft);}
 
 @media (max-width:520px){
@@ -1303,7 +1304,7 @@ async function meoDiscard(id){
     if(res.error) throw new Error(res.error);
     await meoRefresh();
   }catch(e){
-    document.getElementById("perr-" + id).textContent = "エラー：" + (e.message || e);
+    const eb = document.getElementById("perr-" + id); if(eb) eb.textContent = "エラー：" + (e.message || e); else alert("エラー：" + (e.message || e));
   }
 }
 
@@ -1534,8 +1535,27 @@ function meoRenderHistory(){
       <span class="notes-hint">${escapeHtml(p.createdAt)} ・ ${escapeHtml(p.source || "")}</span></div>
       ${body}
       ${p.error ? `<div class="error-msg">${escapeHtml(p.error)}</div>` : ""}
+      ${p.status === "送信待ち" ? `<div class="notes-hint" style="margin-top:6px;">この投稿文は残してあります。送れるようになったら自動で送ります。</div>
+      <button class="btn-text" onclick="meoRetry('${p.postId}', this)">今すぐ再送する</button>
+      <button class="btn-text" style="color:var(--stamp);" onclick="meoDiscard('${p.postId}')">破棄する</button>` : ""}
     </div></div>`;
   }).join("");
+}
+
+async function meoRetry(postId, btn){
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = "送信中...";
+  try{
+    const res = await apiPost("meoRetry", { postId });
+    if(res.authUrl) showAuthBanner(res.authUrl);
+    if(res.error) throw new Error(res.error);
+    await meoRefresh();
+  }catch(e){
+    alert("再送できませんでした: " + (e.message || e));
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
 }
 
 loadAll();
