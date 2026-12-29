@@ -1103,7 +1103,10 @@ function switchTab(tab){
     b.setAttribute("aria-selected", t === tab ? "true" : "false");
   });
   if(tab === "meo" && !meo.loaded) meoLoad();
-  if(tab === "menu" && !menuState.loaded) menuLoad();
+  if(tab === "menu"){
+    menuRenderLangs(); // 言語の選択は、サーバーの応答を待たずにすぐ表示する
+    if(!menuState.loaded) menuLoad();
+  }
   updateStat();
 }
 
@@ -1708,6 +1711,8 @@ function menuSelectedLangs(){
 }
 
 async function menuLoad(){
+  const info = document.getElementById("menuInfo");
+  info.textContent = "読み込み中...";
   try{
     const res = await apiGet("menuGet");
     if(res.error) throw new Error(res.error);
@@ -1721,7 +1726,9 @@ async function menuLoad(){
     menuRenderList();
     updateStat();
   }catch(e){
-    document.getElementById("menuErr").textContent = "読み込みに失敗しました：" + (e.message || e);
+    info.textContent = "";
+    menuRenderLangs();
+    document.getElementById("menuErr").textContent = "メニューの下書きを読み込めませんでした（言語は選べます）：" + (e.message || e);
   }
 }
 
